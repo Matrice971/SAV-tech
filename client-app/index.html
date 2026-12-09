@@ -760,6 +760,12 @@
   .reparation-carte:hover { background: #f6f8fb; border-color: var(--color-primary); }
   .reparation-carte.is-en-cours { border-color: #f0c96b; }
   .reparation-centre { color: var(--color-text-muted); font-size: 0.85rem; }
+  /* V4.04 : demandes d'intervention confirmées par TECHNIZEN */
+  .demande-carte-client { background: #fff8ec; border: 1px solid #f0c96b; border-radius: var(--radius); padding: 0.85rem 1rem; margin-top: 0.6rem; }
+  .demande-carte-client .demande-statut-client { margin-top: 0.35rem; font-weight: 700; color: var(--color-pending-text); }
+  .demande-carte-client .demande-desc-client { margin-top: 0.3rem; font-size: 0.88rem; color: var(--color-text-muted); white-space: pre-wrap; }
+  .notif-demande-ligne { padding: 0.5rem 0; border-bottom: 1px solid var(--color-border); }
+  .notif-demande-ligne:last-child { border-bottom: none; }
   .reparation-titre-groupe { margin: 1.1rem 0 0; font-size: 0.95rem; color: var(--color-text-muted); }
   .appareil-carte {
     background: var(--color-surface);
@@ -867,7 +873,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.03</span>
+      <span class="app-version">V4.04</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -972,6 +978,18 @@
       </div>
     </div>
   </main>
+
+  <!-- V4.04 : notification à l'ouverture — demande d'intervention nouvelle ou modifiée -->
+  <div id="notif-demandes-fond" class="modal-fond hidden" role="dialog" aria-modal="true" aria-labelledby="notif-demandes-titre">
+    <div class="modal-boite">
+      <h2 id="notif-demandes-titre">📅 Vos demandes d'intervention</h2>
+      <div id="notif-demandes-liste"></div>
+      <div class="modal-actions">
+        <button type="button" id="notif-demandes-fermer" class="button-secondary">Fermer</button>
+        <button type="button" id="notif-demandes-voir">Voir mes demandes</button>
+      </div>
+    </div>
+  </div>
 
   <!-- V3.02 : choix (mot de passe provisoire) ou changement du mot de passe -->
   <div id="mdp-fond" class="modal-fond hidden" role="dialog" aria-modal="true" aria-labelledby="mdp-titre">
@@ -1207,6 +1225,9 @@
     let lienDriveClient = "";
     let contactClient = "";
     let modeDemo = false;
+    // V4.04 : demandes d'intervention confirmées par TECHNIZEN (champ
+    // "demandes" du fichier client, publié par bureau-app V6.07).
+    let demandesClient = [];
     // V3.01 : avec plusieurs centres, tous sont repliés à l'ouverture ; ceux
     // que le client déplie le restent pendant la session seulement.
     const centresDeplies = new Set();
@@ -1391,6 +1412,7 @@
       listTitleEl.textContent = `Bonjour ${data.contact}`;
       contactClient = data.contact || "";
       visibleAppareils = (data.appareils || []).filter(isAppareilVisible);
+      demandesClient = (Array.isArray(data.demandes) ? data.demandes : []).filter((d) => d && d.id);
       renderParc(data);
       renderReparations();
       switchListTab("materiel");
@@ -1593,9 +1615,11 @@
         .sort((a, b) => String(b.date_prise_charge || "").localeCompare(String(a.date_prise_charge || "")));
       const terminees = visibleAppareils.filter((a) => !enReparation(a))
         .sort((a, b) => String(b.date_remise_service || "").localeCompare(String(a.date_remise_service || "")));
-      tabReparationsBadgeEl.textContent = String(enCours.length);
-      tabReparationsBadgeEl.classList.toggle("hidden", enCours.length === 0);
-      reparationsEmptyMessageEl.classList.toggle("hidden", visibleAppareils.length > 0);
+      const nbBadge = enCours.length + demandesClient.length;
+      tabReparationsBadgeEl.textContent = String(nbBadge);
+      tabReparationsBadgeEl.classList.toggle("hidden", nbBadge === 0);
+      reparationsEmptyMessageEl.classList.toggle("hidden", visibleAppareils.length > 0 || demandesClient.length > 0);
+      renderDemandesClient();
       const groupe = (titre, liste) => {
         if (liste.length === 0) return;
         const h = document.createElement("h3");
@@ -1627,6 +1651,89 @@
       groupe(`En cours (${enCours.length})`, enCours);
       groupe(`Remis en service ces 90 derniers jours (${terminees.length})`, terminees);
     }
+
+    // ---------------------------------------------------------------------
+    // V4.04 : demandes d'intervention confirmées par TECHNIZEN — en tête de
+    // l'onglet Réparations, et fenêtre à l'ouverture si une demande est
+    // nouvelle ou si sa date d'intervention a changé depuis la dernière
+    // ouverture sur cet appareil.
+    // ---------------------------------------------------------------------
+    function libelleDemandeMateriels(d) {
+      const mats = Array.isArray(d.materiels) ? d.materiels : [];
+      return mats.map((m) => `${libelleMaterielClient(m.type)}${m.num_serie ? ` (n° ${m.num_serie})` : ""}${m.fiche_recue ? " ✅" : ""}`).join(", ");
+    }
+
+    function statutDemandeClient(d) {
+      return d.date_intervention
+        ? `📅 Intervention prévue le ${formatDateFr(d.date_intervention)}`
+        : "📨 Demande reçue — nous vous recontactons pour fixer la date";
+    }
+
+    function renderDemandesClient() {
+      if (demandesClient.length === 0) return;
+      const h = document.createElement("h3");
+      h.className = "reparation-titre-groupe";
+      h.textContent = `Vos demandes d'intervention (${demandesClient.length})`;
+      reparationsListEl.appendChild(h);
+      demandesClient
+        .slice()
+        .sort((a, b) => String(a.date_demande || "").localeCompare(String(b.date_demande || "")))
+        .forEach((d) => {
+          const div = document.createElement("div");
+          div.className = "demande-carte-client";
+          const mats = libelleDemandeMateriels(d);
+          div.innerHTML = `
+            <div class="appareil-nom">${escapeHtml(d.centre || "")}</div>
+            ${mats ? `<div class="appareil-serie">${escapeHtml(mats)}</div>` : ""}
+            <div class="reparation-centre">Demande du ${escapeHtml(d.date_demande ? formatDateFr(d.date_demande) : "")}</div>
+            <div class="demande-statut-client">${escapeHtml(statutDemandeClient(d))}</div>
+            ${d.description ? `<div class="demande-desc-client">${escapeHtml(d.description)}</div>` : ""}
+          `;
+          reparationsListEl.appendChild(div);
+        });
+    }
+
+    const notifDemandesFondEl = document.getElementById("notif-demandes-fond");
+    const notifDemandesListeEl = document.getElementById("notif-demandes-liste");
+
+    function cleDemandesVues(identifiant) {
+      return `technizen_client_demandes_vues_${identifiant}`;
+    }
+
+    // Une fois affichées, les demandes sont mémorisées (id → date
+    // d'intervention) : la fenêtre ne revient que pour un changement.
+    function notifierDemandesClient(identifiant) {
+      let vues = {};
+      try { vues = JSON.parse(localStorage.getItem(cleDemandesVues(identifiant)) || "{}") || {}; } catch { vues = {}; }
+      const changees = demandesClient.filter((d) => !Object.prototype.hasOwnProperty.call(vues, d.id) || vues[d.id] !== (d.date_intervention || ""));
+      const memo = {};
+      demandesClient.forEach((d) => { memo[d.id] = d.date_intervention || ""; });
+      try { localStorage.setItem(cleDemandesVues(identifiant), JSON.stringify(memo)); } catch { /* stockage indisponible */ }
+      if (changees.length === 0) return;
+      notifDemandesListeEl.innerHTML = changees.map((d) => {
+        const nouvelle = !Object.prototype.hasOwnProperty.call(vues, d.id);
+        const mats = libelleDemandeMateriels(d);
+        return `<div class="notif-demande-ligne">
+          <strong>${escapeHtml(d.centre || "")}</strong>${mats ? ` — ${escapeHtml(mats)}` : ""}<br>
+          Demande du ${escapeHtml(d.date_demande ? formatDateFr(d.date_demande) : "")}${nouvelle ? "" : " (mise à jour)"}<br>
+          <strong>${escapeHtml(statutDemandeClient(d))}</strong>
+        </div>`;
+      }).join("");
+      notifDemandesFondEl.classList.remove("hidden");
+    }
+
+    function fermerNotifDemandes() {
+      notifDemandesFondEl.classList.add("hidden");
+    }
+
+    document.getElementById("notif-demandes-fermer").addEventListener("click", fermerNotifDemandes);
+    document.getElementById("notif-demandes-voir").addEventListener("click", () => {
+      fermerNotifDemandes();
+      switchListTab("reparations");
+    });
+    notifDemandesFondEl.addEventListener("click", (e) => {
+      if (e.target === notifDemandesFondEl) fermerNotifDemandes();
+    });
 
     // ---------------------------------------------------------------------
     // V3.00 : demande d'intervention sur un appareil, objet « Question -
@@ -1961,6 +2068,13 @@
             ],
           },
         },
+        demandes: [
+          {
+            id: "DEM-DEMO-1", centre: "Centre du Gosier", date_demande: decalerJours(-1), date_intervention: decalerJours(2),
+            materiels: [{ type: "Régloscope", num_serie: "RG-5541", fiche_recue: false }],
+            description: "Le régloscope ne s'allume plus.",
+          },
+        ],
         appareils: [
           {
             type: "Gaz", num_serie: "GZ-77310", centre_origine: "Centre du Gosier", centre_commune: "Le Gosier",
@@ -2258,6 +2372,7 @@
           demoBannerEl.classList.remove("hidden");
           renderList(donneesDemo());
           showScreen("list");
+          notifierDemandesClient("demo");
           return;
         }
         const { fileContent, fichierCle } = await lireFichiersClient(slug);
@@ -2309,6 +2424,8 @@
         chargerLienDepot();
         if (sessionCle && sessionCle.fichierCle.provisoire) {
           ouvrirMdp(true);
+        } else {
+          notifierDemandesClient(slug);
         }
       } catch (err) {
         hideStatus();
