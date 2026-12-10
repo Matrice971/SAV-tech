@@ -718,6 +718,14 @@
   .install-aide-texte strong { color: #1a3a5c; }
   .install-aide-texte svg { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
 
+  /* V4.06 : notifications sur le téléphone (Web Push) */
+  .notif-bloc { margin-top: 0.6rem; }
+  .notif-bloc.hidden { display: none; }
+  .notif-bloc button { width: 100%; }
+  .notif-bloc button.is-actif { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
+  .notif-texte { margin: 0.45rem 0 0; font-size: 0.88rem; color: var(--color-text-muted); }
+  .notif-texte.hidden { display: none; }
+
   /* V3.00 : écran unique — matériel sous contrat rangé par centre */
   .demo-banner {
     background: #fff4d6;
@@ -887,7 +895,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.05</span>
+      <span class="app-version">V4.06</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -945,6 +953,11 @@
         </div>
         <a id="depot-link" href="#" target="_blank" rel="noopener noreferrer" class="link-button hidden">Déposer un document</a>
         <a id="contact-link" href="#" class="link-button hidden">Nous contacter</a>
+      </div>
+      <!-- V4.06 : notifications sur le téléphone -->
+      <div id="notif-bloc" class="notif-bloc hidden">
+        <button type="button" id="notif-btn" class="button-secondary">🔔 Recevoir les notifications</button>
+        <p id="notif-texte" class="notif-texte hidden"></p>
       </div>
       <div id="demo-banner" class="demo-banner hidden">🧪 <strong>Mode démonstration</strong> : client et matériel fictifs. Aucune demande n'est réellement envoyée.</div>
       <h2 id="list-title" class="screen-title"></h2>
@@ -2354,6 +2367,7 @@
       depotLinkEl.classList.add("hidden");
       chargementDepot++;
       sessionCle = null;
+      masquerBlocNotifications();
       mdpBtnEl.classList.add("hidden");
       mdpFondEl.classList.add("hidden");
       const ids = lireIdentifiantsMemorises();
@@ -2367,6 +2381,8 @@
     }
 
     logoutBtnEl.addEventListener("click", () => {
+      // V4.06 : un appareil déconnecté ne reçoit plus de notifications.
+      desabonnerNotificationsALaDeconnexion(sessionCle);
       oublierMotDePasse();
       resetToPasswordScreen();
     });
@@ -2451,6 +2467,10 @@
         renderList(data);
         showScreen("list");
         chargerLienDepot();
+        // V4.06 : vue demandée par une notification (?vue=…), puis état du
+        // bouton 🔔 (aucun appel réseau si l'abonnement n'a pas changé).
+        appliquerVueDemandee();
+        preparerNotifications();
         if (sessionCle && sessionCle.fichierCle.provisoire) {
           ouvrirMdp(true);
         } else {
@@ -2647,6 +2667,248 @@
       } catch {}
     }
 
+    // ---------------------------------------------------------------------
+    // V4.06 : NOTIFICATIONS SUR LE TÉLÉPHONE (Web Push)
+    // Bouton « 🔔 Recevoir les notifications » après connexion (compte avec
+    // clé, hors démonstration). L'abonnement du navigateur est confié au
+    // relais (/client-push-abonner, identifiant + jeton de session), qui
+    // envoie seul les notifications (bureau-app, contrat-app). À chaque
+    // connexion, l'abonnement est relu sur l'appareil et renvoyé au relais
+    // seulement s'il a changé. Déconnexion = désabonnement.
+    // Une notification ouvre l'appli sur ?vue=reparations ou ?vue=documents.
+    // ---------------------------------------------------------------------
+    const VAPID_PUBLIC_KEY = "BK2koByittxoAx5BAmyEXWpSBpWxfnNm7fe4z1Vep3sppLKu-ukf_j6T4GzGzGzgu7FUnex6c_-S81dbVwjjNoI";
+    const CLE_ABONNEMENT_PUSH = "technizen_client_push";
+    const notifBlocEl = document.getElementById("notif-bloc");
+    const notifBtnEl = document.getElementById("notif-btn");
+    const notifTexteEl = document.getElementById("notif-texte");
+    let notifEnCours = false;
+    // Vue demandée par l'adresse (notification) : appliquée une seule fois,
+    // après la première connexion réussie (automatique ou manuelle).
+    let vueEnAttente = (() => {
+      try { return new URLSearchParams(location.search).get("vue") || ""; } catch { return ""; }
+    })();
+
+    function appliquerVueDemandee() {
+      const vue = vueEnAttente;
+      if (!vue) return;
+      vueEnAttente = "";
+      try {
+        const adresse = new URL(location.href);
+        adresse.searchParams.delete("vue");
+        history.replaceState(null, "", adresse.pathname + adresse.search + adresse.hash);
+      } catch {}
+      if (vue === "reparations") {
+        showScreen("list");
+        switchListTab("reparations");
+        window.scrollTo(0, 0);
+      } else if (vue === "documents" && lienDriveClient) {
+        ouvrirPageDocuments(lienDriveClient, "list");
+      }
+    }
+
+    // Notification touchée alors que l'appli était déjà ouverte : le
+    // service worker la ramène au premier plan et transmet la vue.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        const d = event.data || {};
+        if (d.type !== "technizen-vue" || typeof d.vue !== "string") return;
+        vueEnAttente = d.vue;
+        if (!screenListEl.classList.contains("hidden") || !screenDetailEl.classList.contains("hidden") || !screenDocumentsEl.classList.contains("hidden")) {
+          appliquerVueDemandee();
+        }
+      });
+    }
+
+    function pushPrisEnCharge() {
+      return window.isSecureContext && /^https?:$/.test(location.protocol) &&
+        "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    }
+
+    function lireAbonnementMemorise() {
+      try {
+        const m = JSON.parse(localStorage.getItem(CLE_ABONNEMENT_PUSH) || "null");
+        return m && typeof m.identifiant === "string" && typeof m.endpoint === "string" ? m : null;
+      } catch { return null; }
+    }
+
+    function memoriserAbonnement(identifiant, endpoint) {
+      try {
+        if (identifiant) localStorage.setItem(CLE_ABONNEMENT_PUSH, JSON.stringify({ identifiant, endpoint }));
+        else localStorage.removeItem(CLE_ABONNEMENT_PUSH);
+      } catch {}
+    }
+
+    function nomAppareil() {
+      const ua = navigator.userAgent;
+      if (/iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) return "iPad";
+      if (/iPhone|iPod/.test(ua)) return "iPhone";
+      if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? "Téléphone Android" : "Tablette Android";
+      if (/Macintosh/.test(ua)) return "Mac";
+      if (/Windows/.test(ua)) return "PC Windows";
+      return "Ordinateur";
+    }
+
+    function b64urlVersOctets(texte) {
+      const b64 = texte.replace(/-/g, "+").replace(/_/g, "/");
+      const binaire = atob(b64 + "===".slice((b64.length + 3) % 4));
+      return Uint8Array.from(binaire, (c) => c.charCodeAt(0));
+    }
+
+    async function enregistrementServiceWorker() {
+      const existant = await navigator.serviceWorker.getRegistration();
+      if (existant) return existant;
+      await navigator.serviceWorker.register("sw.js");
+      return navigator.serviceWorker.ready;
+    }
+
+    function masquerBlocNotifications() {
+      notifBlocEl.classList.add("hidden");
+    }
+
+    function afficherEtatNotifications(etat) {
+      notifBtnEl.classList.toggle("is-actif", etat === "active");
+      notifBtnEl.classList.toggle("hidden", etat === "installer" || etat === "bloquee");
+      notifBtnEl.textContent = etat === "active" ? "🔔 Notifications activées ✓" : "🔔 Recevoir les notifications";
+      const textes = {
+        installer: "Pour recevoir les notifications, installez d'abord l'appli : Partager → Sur l'écran d'accueil, puis ouvrez-la depuis son icône.",
+        bloquee: "Notifications bloquées : réactivez-les dans les réglages du téléphone.",
+      };
+      notifTexteEl.textContent = textes[etat] || "";
+      notifTexteEl.classList.toggle("hidden", !textes[etat]);
+      notifBlocEl.classList.remove("hidden");
+    }
+
+    async function envoyerAbonnementAuRelais(abonnement) {
+      const res = await fetch(`${RELAIS_URL}/client-push-abonner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifiant: sessionCle.identifiant, jeton: sessionCle.j, abonnement: abonnement.toJSON(), appareil: nomAppareil() }),
+      });
+      let data = null;
+      try { data = await res.json(); } catch {}
+      if (!res.ok || !data || data.success !== true) {
+        throw new Error(data && data.error ? data.error : `Erreur ${res.status}`);
+      }
+      memoriserAbonnement(sessionCle.identifiant, abonnement.endpoint);
+    }
+
+    // Après connexion : état du bouton, et mise à jour de l'abonnement
+    // auprès du relais seulement s'il a changé sur l'appareil.
+    async function preparerNotifications() {
+      masquerBlocNotifications();
+      if (!sessionCle || modeDemo) return;
+      const session = sessionCle;
+      if (estAppareilApple() && !estAppliInstallee() && window.isSecureContext) {
+        afficherEtatNotifications("installer");
+        return;
+      }
+      if (!pushPrisEnCharge()) return;
+      if (Notification.permission === "denied") {
+        afficherEtatNotifications("bloquee");
+        return;
+      }
+      afficherEtatNotifications("inactive");
+      if (Notification.permission !== "granted") return;
+      try {
+        const reg = await enregistrementServiceWorker();
+        let abonnement = await reg.pushManager.getSubscription();
+        const memo = lireAbonnementMemorise();
+        if (abonnement && memo && memo.identifiant !== session.identifiant) {
+          // Appareil utilisé avant par un autre compte (sans déconnexion) :
+          // l'ancien abonnement est coupé, le relais l'oubliera de lui-même.
+          await abonnement.unsubscribe().catch(() => {});
+          memoriserAbonnement(null);
+          return;
+        }
+        if (!abonnement && memo && memo.identifiant === session.identifiant) {
+          // Abonnement perdu par le navigateur : refait sans rien demander.
+          abonnement = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlVersOctets(VAPID_PUBLIC_KEY) });
+        }
+        if (!abonnement || sessionCle !== session) return;
+        if (!memo || memo.identifiant !== session.identifiant || memo.endpoint !== abonnement.endpoint) {
+          await envoyerAbonnementAuRelais(abonnement);
+        }
+        if (sessionCle === session) afficherEtatNotifications("active");
+      } catch (err) {
+        console.warn("Notifications : mise à jour impossible", err);
+      }
+    }
+
+    async function activerNotifications() {
+      // Demande d'autorisation dans le geste du client (exigé par Safari).
+      const permission = await Notification.requestPermission();
+      if (permission === "denied") {
+        afficherEtatNotifications("bloquee");
+        return;
+      }
+      if (permission !== "granted") return;
+      const reg = await enregistrementServiceWorker();
+      let abonnement = await reg.pushManager.getSubscription();
+      if (!abonnement) {
+        abonnement = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlVersOctets(VAPID_PUBLIC_KEY) });
+      }
+      await envoyerAbonnementAuRelais(abonnement);
+      afficherEtatNotifications("active");
+    }
+
+    async function desactiverNotifications() {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const abonnement = reg ? await reg.pushManager.getSubscription() : null;
+      if (abonnement) {
+        const res = await fetch(`${RELAIS_URL}/client-push-desabonner`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identifiant: sessionCle.identifiant, jeton: sessionCle.j, endpoint: abonnement.endpoint }),
+        });
+        let data = null;
+        try { data = await res.json(); } catch {}
+        if (!res.ok || !data || data.success !== true) {
+          throw new Error(data && data.error ? data.error : `Erreur ${res.status}`);
+        }
+        await abonnement.unsubscribe().catch(() => {});
+      }
+      memoriserAbonnement(null);
+      afficherEtatNotifications("inactive");
+    }
+
+    notifBtnEl.addEventListener("click", async () => {
+      if (notifEnCours || !sessionCle || modeDemo || !pushPrisEnCharge()) return;
+      const active = notifBtnEl.classList.contains("is-actif");
+      if (active && !window.confirm("Ne plus recevoir les notifications TECHNIZEN sur cet appareil ?")) return;
+      notifEnCours = true;
+      notifBtnEl.disabled = true;
+      try {
+        if (active) await desactiverNotifications();
+        else await activerNotifications();
+      } catch (err) {
+        window.alert((active ? "Désactivation impossible : " : "Activation impossible : ") + ((err && err.message) || "vérifiez la connexion Internet, puis réessayez."));
+      } finally {
+        notifEnCours = false;
+        notifBtnEl.disabled = false;
+      }
+    });
+
+    // Déconnexion : le relais oublie l'appareil, puis l'abonnement est coupé
+    // sur l'appareil (même si le relais n'a pas répondu : il l'oubliera de
+    // lui-même au prochain envoi).
+    async function desabonnerNotificationsALaDeconnexion(session) {
+      if (!session || !pushPrisEnCharge()) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const abonnement = reg ? await reg.pushManager.getSubscription() : null;
+        memoriserAbonnement(null);
+        if (!abonnement) return;
+        await fetch(`${RELAIS_URL}/client-push-desabonner`, {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identifiant: session.identifiant, jeton: session.j, endpoint: abonnement.endpoint }),
+        }).catch(() => {});
+        await abonnement.unsubscribe().catch(() => {});
+      } catch {}
+    }
+
     // À l'ouverture : identifiant mémorisé → pré-rempli ; mot de passe aussi
     // mémorisé → connexion automatique. En cas d'échec, l'écran de connexion
     // reste affiché avec les champs pré-remplis (la mémoire n'est remplacée
@@ -2770,14 +3032,16 @@
       masquerBandeauInstallation();
     });
 
+    // V4.06 : service worker toujours enregistré en ligne, appli installée
+    // comprise (il reçoit les notifications).
+    if (window.isSecureContext && /^https?:$/.test(location.protocol) && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
     if (window.isSecureContext && /^https?:$/.test(location.protocol) && !estAppliInstallee()) {
       if (!estAppareilApple() && !/Android/i.test(navigator.userAgent)) {
         installBasBtnEl.textContent = "💻 Installer l'appli sur cet ordinateur";
       }
       installBasEl.classList.remove("hidden");
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("sw.js").catch(() => {});
-      }
       window.addEventListener("beforeinstallprompt", (event) => {
         event.preventDefault();
         invitationInstallation = event;
