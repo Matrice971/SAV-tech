@@ -704,6 +704,20 @@
     }
   }
 
+  /* V4.05 : bouton d'installation toujours proposé en bas de page tant que
+     l'appli n'est pas installée (même après « Plus tard ») */
+  .install-bas {
+    max-width: 40rem;
+    margin: 1.5rem auto 0;
+    padding: 0 1rem;
+    text-align: center;
+  }
+  .install-bas.hidden { display: none; }
+  .install-bas button { width: 100%; max-width: 24rem; }
+  .install-aide-texte { font-size: 1rem; margin: 0.6rem 0 0; }
+  .install-aide-texte strong { color: #1a3a5c; }
+  .install-aide-texte svg { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
+
   /* V3.00 : écran unique — matériel sous contrat rangé par centre */
   .demo-banner {
     background: #fff4d6;
@@ -873,7 +887,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.04</span>
+      <span class="app-version">V4.05</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -1100,6 +1114,21 @@
         <div class="modal-actions">
           <button type="button" id="message-fermer">Fermer</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- V4.05 : installation toujours proposée en bas de page -->
+  <div id="install-bas" class="install-bas hidden">
+    <button type="button" id="install-bas-btn">📲 Installer l'appli sur ce téléphone</button>
+  </div>
+
+  <div id="install-aide-fond" class="modal-fond hidden" role="dialog" aria-modal="true" aria-labelledby="install-aide-titre">
+    <div class="modal-boite">
+      <h2 id="install-aide-titre">📲 Installer l'appli TECHNIZEN</h2>
+      <div id="install-aide-texte" class="install-aide-texte"></div>
+      <div class="modal-actions">
+        <button type="button" id="install-aide-fermer">J'ai compris</button>
       </div>
     </div>
   </div>
@@ -2680,6 +2709,53 @@
       installBannerEl.classList.add("hidden");
     }
 
+    // V4.05 : bouton du bas de page (toujours là tant que l'appli n'est pas
+    // installée) + fenêtre d'explication quand le système ne peut pas ouvrir
+    // sa propre fenêtre d'installation.
+    const installBasEl = document.getElementById("install-bas");
+    const installBasBtnEl = document.getElementById("install-bas-btn");
+    const installAideFondEl = document.getElementById("install-aide-fond");
+    const installAideTexteEl = document.getElementById("install-aide-texte");
+
+    const AIDE_INSTALL_APPLE = "Touchez le bouton <strong>Partager</strong> " + ICONE_PARTAGER_IOS + " (en bas ou en haut de l'écran), puis choisissez <strong>«&nbsp;Sur l'écran d'accueil&nbsp;»</strong> et touchez <strong>«&nbsp;Ajouter&nbsp;»</strong>.<br><br>Vous ne voyez pas le bouton Partager&nbsp;? Ouvrez d'abord cette page dans <strong>Safari</strong>.";
+    const AIDE_INSTALL_ANDROID = "Touchez le menu <strong>⋮</strong> (en haut à droite), puis <strong>«&nbsp;Ajouter à l'écran d'accueil&nbsp;»</strong> ou <strong>«&nbsp;Installer l'appli&nbsp;»</strong>.<br><br>Vous ne voyez pas ce choix&nbsp;? Touchez d'abord <strong>«&nbsp;Ouvrir dans Chrome&nbsp;»</strong>, puis recommencez.";
+    const AIDE_INSTALL_ORDINATEUR = "Dans <strong>Chrome</strong> ou <strong>Edge</strong>, cliquez sur l'icône d'installation à droite de la barre d'adresse, ou ouvrez le menu <strong>⋮</strong> puis choisissez <strong>«&nbsp;Installer…&nbsp;»</strong>.";
+
+    function texteAideInstallation() {
+      if (estAppareilApple()) return AIDE_INSTALL_APPLE;
+      if (/Android/i.test(navigator.userAgent)) return AIDE_INSTALL_ANDROID;
+      return AIDE_INSTALL_ORDINATEUR;
+    }
+
+    function masquerInstallBas() {
+      installBasEl.classList.add("hidden");
+    }
+
+    function fermerAideInstallation() {
+      installAideFondEl.classList.add("hidden");
+    }
+
+    installBasBtnEl.addEventListener("click", async () => {
+      if (invitationInstallation) {
+        const invitation = invitationInstallation;
+        invitationInstallation = null;
+        invitation.prompt();
+        let choix = null;
+        try { choix = await invitation.userChoice; } catch {}
+        if (choix && choix.outcome === "accepted") {
+          masquerBandeauInstallation();
+          masquerInstallBas();
+        }
+        return;
+      }
+      installAideTexteEl.innerHTML = texteAideInstallation();
+      installAideFondEl.classList.remove("hidden");
+    });
+    document.getElementById("install-aide-fermer").addEventListener("click", fermerAideInstallation);
+    installAideFondEl.addEventListener("click", (e) => {
+      if (e.target === installAideFondEl) fermerAideInstallation();
+    });
+
     installLaterEl.addEventListener("click", () => {
       try { localStorage.setItem(CLE_INSTALL_PLUS_TARD, String(Date.now() + 7 * 24 * 3600 * 1000)); } catch {}
       masquerBandeauInstallation();
@@ -2695,6 +2771,10 @@
     });
 
     if (window.isSecureContext && /^https?:$/.test(location.protocol) && !estAppliInstallee()) {
+      if (!estAppareilApple() && !/Android/i.test(navigator.userAgent)) {
+        installBasBtnEl.textContent = "💻 Installer l'appli sur cet ordinateur";
+      }
+      installBasEl.classList.remove("hidden");
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("sw.js").catch(() => {});
       }
@@ -2703,7 +2783,11 @@
         invitationInstallation = event;
         afficherBandeauInstallation("<strong>Installez l'appli TECHNIZEN sur ce téléphone</strong> : vous la retrouverez ensuite d'un simple appui sur son icône, comme vos autres applis.", true);
       });
-      window.addEventListener("appinstalled", masquerBandeauInstallation);
+      window.addEventListener("appinstalled", () => {
+        masquerBandeauInstallation();
+        masquerInstallBas();
+        fermerAideInstallation();
+      });
 
       if (estAppareilApple()) {
         afficherBandeauInstallation("<strong>Installez l'appli TECHNIZEN sur votre écran d'accueil</strong> : touchez le bouton Partager " + ICONE_PARTAGER_IOS + " (en bas ou en haut de l'écran), puis choisissez <strong>«&nbsp;Sur l'écran d'accueil&nbsp;»</strong> et touchez <strong>«&nbsp;Ajouter&nbsp;»</strong>.", false);
