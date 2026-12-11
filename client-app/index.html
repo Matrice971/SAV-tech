@@ -725,6 +725,23 @@
   .notif-bloc button.is-actif { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
   .notif-texte { margin: 0.45rem 0 0; font-size: 0.88rem; color: var(--color-text-muted); }
   .notif-texte.hidden { display: none; }
+  /* V4.07 : trois onglets de même largeur ; écran très étroit → 🔔 seul. */
+  .list-tabs .list-tab-btn { flex: 1 1 0; min-width: 0; padding: 0.6rem 0.35rem; }
+  #tab-notifs-btn { flex-grow: 1.25; }
+  @media (max-width: 359px) {
+    .tab-notifs-libelle { display: none; }
+    #tab-notifs-btn { flex-grow: 0.6; }
+  }
+  /* V4.07 : onglet « 🔔 Notifications » — 10 dernières reçues sur l'appareil */
+  .historique-carte { display: block; width: 100%; text-align: left; background: var(--color-surface); color: inherit; font: inherit; border: 1px solid var(--color-border); border-radius: var(--radius); padding: 0.75rem 1rem; margin-top: 0.6rem; }
+  button.historique-carte { cursor: pointer; }
+  button.historique-carte:hover { background: #f6f8fb; border-color: var(--color-primary); }
+  .historique-carte.is-nouvelle { border-left: 4px solid #f0c96b; }
+  .historique-date { font-size: 0.8rem; color: var(--color-text-muted); }
+  .historique-titre { display: block; margin-top: 0.15rem; font-weight: 700; }
+  .historique-corps { display: block; margin-top: 0.2rem; font-size: 0.92rem; white-space: pre-line; }
+  .historique-lien { display: block; margin-top: 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--color-primary); }
+  .historique-note { margin: 0.9rem 0 0; font-size: 0.8rem; color: var(--color-text-muted); }
 
   /* V3.00 : écran unique — matériel sous contrat rangé par centre */
   .demo-banner {
@@ -778,6 +795,7 @@
   .appareil-visite.is-inconnue { color: var(--color-text-muted); font-style: italic; }
   .list-tab-badge { display: inline-block; min-width: 1.4em; padding: 0 0.35em; margin-left: 0.3rem; border-radius: 999px; background: #f0c96b; color: #4a3300; font-size: 0.8rem; }
   .list-tab-btn.active .list-tab-badge { background: #fff; color: var(--color-primary); }
+  .list-tab-badge.hidden { display: none; } /* V4.07 : pastille à 0 jamais affichée */
   .reparation-carte { display: block; width: 100%; text-align: left; background: var(--color-surface); color: inherit; font: inherit; border: 1px solid var(--color-border); border-radius: var(--radius); padding: 0.85rem 1rem; margin-top: 0.6rem; cursor: pointer; }
   .reparation-carte:hover { background: #f6f8fb; border-color: var(--color-primary); }
   .reparation-carte.is-en-cours { border-color: #f0c96b; }
@@ -895,7 +913,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.06</span>
+      <span class="app-version">V4.07</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -965,6 +983,7 @@
       <div class="list-tabs">
         <button type="button" id="tab-materiel-btn" class="list-tab-btn active">Mon matériel</button>
         <button type="button" id="tab-reparations-btn" class="list-tab-btn">Réparations<span id="tab-reparations-badge" class="list-tab-badge hidden"></span></button>
+        <button type="button" id="tab-notifs-btn" class="list-tab-btn" aria-label="Notifications">🔔<span class="tab-notifs-libelle"> Notifications</span><span id="tab-notifs-badge" class="list-tab-badge hidden"></span></button>
       </div>
       <div id="tab-panel-materiel">
         <div id="parc-list"></div>
@@ -973,6 +992,12 @@
       <div id="tab-panel-reparations" class="hidden">
         <div id="reparations-list"></div>
         <p id="reparations-empty-message" class="empty-message hidden">Aucun matériel en réparation actuellement.</p>
+      </div>
+      <!-- V4.07 : 10 dernières notifications reçues sur cet appareil -->
+      <div id="tab-panel-notifs" class="hidden">
+        <div id="historique-list"></div>
+        <p id="historique-empty-message" class="empty-message hidden"></p>
+        <p id="historique-note" class="historique-note hidden">Les 10 dernières notifications reçues sur cet appareil.</p>
       </div>
     </div>
 
@@ -1239,15 +1264,24 @@
     const reparationsListEl = document.getElementById("reparations-list");
     const reparationsEmptyMessageEl = document.getElementById("reparations-empty-message");
 
+    const tabNotifsBtnEl = document.getElementById("tab-notifs-btn");
+    const tabNotifsBadgeEl = document.getElementById("tab-notifs-badge");
+    const tabPanelNotifsEl = document.getElementById("tab-panel-notifs");
+
     function switchListTab(tab) {
       tabMaterielBtnEl.classList.toggle("active", tab === "materiel");
       tabReparationsBtnEl.classList.toggle("active", tab === "reparations");
+      tabNotifsBtnEl.classList.toggle("active", tab === "notifs");
       tabPanelMaterielEl.classList.toggle("hidden", tab !== "materiel");
       tabPanelReparationsEl.classList.toggle("hidden", tab !== "reparations");
+      tabPanelNotifsEl.classList.toggle("hidden", tab !== "notifs");
+      // V4.07 : onglet ouvert = toutes les notifications vues.
+      if (tab === "notifs") ouvrirOngletHistorique();
     }
 
     tabMaterielBtnEl.addEventListener("click", () => switchListTab("materiel"));
     tabReparationsBtnEl.addEventListener("click", () => switchListTab("reparations"));
+    tabNotifsBtnEl.addEventListener("click", () => switchListTab("notifs"));
     const logoutBtnEl = document.getElementById("logout-btn");
     const mdpBtnEl = document.getElementById("mdp-btn");
     const closeBtnEl = document.getElementById("close-btn");
@@ -2368,6 +2402,7 @@
       chargementDepot++;
       sessionCle = null;
       masquerBlocNotifications();
+      viderAffichageHistorique();
       mdpBtnEl.classList.add("hidden");
       mdpFondEl.classList.add("hidden");
       const ids = lireIdentifiantsMemorises();
@@ -2383,6 +2418,9 @@
     logoutBtnEl.addEventListener("click", () => {
       // V4.06 : un appareil déconnecté ne reçoit plus de notifications.
       desabonnerNotificationsALaDeconnexion(sessionCle);
+      // V4.07 : l'historique des notifications reste sur l'appareil jusqu'à
+      // la déconnexion (appareil partagé : le suivant ne le voit pas).
+      effacerHistoriqueAppareil();
       oublierMotDePasse();
       resetToPasswordScreen();
     });
@@ -2418,6 +2456,7 @@
           renderList(donneesDemo());
           showScreen("list");
           notifierDemandesClient("demo");
+          afficherHistoriqueDemo();
           return;
         }
         const { fileContent, fichierCle } = await lireFichiersClient(slug);
@@ -2471,6 +2510,7 @@
         // bouton 🔔 (aucun appel réseau si l'abonnement n'a pas changé).
         appliquerVueDemandee();
         preparerNotifications();
+        preparerHistorique(slug);
         if (sessionCle && sessionCle.fichierCle.provisoire) {
           ouvrirMdp(true);
         } else {
@@ -2764,6 +2804,7 @@
 
     function masquerBlocNotifications() {
       notifBlocEl.classList.add("hidden");
+      majTexteHistoriqueVide();
     }
 
     function afficherEtatNotifications(etat) {
@@ -2777,6 +2818,7 @@
       notifTexteEl.textContent = textes[etat] || "";
       notifTexteEl.classList.toggle("hidden", !textes[etat]);
       notifBlocEl.classList.remove("hidden");
+      majTexteHistoriqueVide();
     }
 
     async function envoyerAbonnementAuRelais(abonnement) {
@@ -2908,6 +2950,197 @@
         await abonnement.unsubscribe().catch(() => {});
       } catch {}
     }
+
+    // ---------------------------------------------------------------------
+    // V4.07 : onglet « 🔔 Notifications » — les 10 dernières notifications
+    // reçues, gardées sur l'appareil seulement (IndexedDB, écrite par le
+    // service worker à chaque réception). Pastille = non lues ; ouvrir
+    // l'onglet ou toucher la notification la marque lue. Effacé à la
+    // déconnexion, ou quand un autre compte se connecte sur l'appareil.
+    // ---------------------------------------------------------------------
+    const HISTORIQUE_BASE = "technizen-notifications";
+    const historiqueListEl = document.getElementById("historique-list");
+    const historiqueEmptyEl = document.getElementById("historique-empty-message");
+    const historiqueNoteEl = document.getElementById("historique-note");
+    let historiqueSession = 0;      // change à chaque connexion / déconnexion
+    let historiqueActif = false;    // un compte (ou la démo) est affiché
+    let historiqueDemo = null;      // liste fictive du mode démonstration
+
+    function ouvrirBaseHistorique() {
+      return new Promise((resolve, reject) => {
+        if (!("indexedDB" in window)) { reject(new Error("IndexedDB absente")); return; }
+        const req = indexedDB.open(HISTORIQUE_BASE, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("donnees");
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    // modifier(liste, proprietaire) → { liste, proprietaire } (une seule
+    // transaction, comme le service worker) ; sans modifier : lecture seule.
+    async function accederHistorique(modifier) {
+      const base = await ouvrirBaseHistorique();
+      try {
+        return await new Promise((resolve, reject) => {
+          const tx = base.transaction("donnees", modifier ? "readwrite" : "readonly");
+          const magasin = tx.objectStore("donnees");
+          const reqListe = magasin.get("liste");
+          const reqProprietaire = magasin.get("proprietaire");
+          let resultat = null;
+          reqProprietaire.onsuccess = () => {
+            const liste = Array.isArray(reqListe.result) ? reqListe.result : [];
+            const proprietaire = typeof reqProprietaire.result === "string" ? reqProprietaire.result : "";
+            resultat = { liste, proprietaire };
+            if (modifier) {
+              resultat = modifier(liste, proprietaire);
+              magasin.put(resultat.liste, "liste");
+              magasin.put(resultat.proprietaire, "proprietaire");
+            }
+          };
+          tx.oncomplete = () => resolve(resultat);
+          tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally {
+        base.close();
+      }
+    }
+
+    function effacerHistoriqueAppareil() {
+      accederHistorique(() => ({ liste: [], proprietaire: "" })).catch(() => {});
+    }
+
+    // Connexion réussie : historique d'un autre compte effacé, puis affiché.
+    async function preparerHistorique(identifiant) {
+      historiqueDemo = null;
+      historiqueActif = true;
+      const session = ++historiqueSession;
+      try {
+        await accederHistorique((liste, proprietaire) => {
+          if (proprietaire === identifiant) return { liste, proprietaire };
+          // Notifications reçues avant la 1re connexion en V4.07 : gardées si
+          // l'abonnement de l'appareil est bien celui de ce compte.
+          const memo = lireAbonnementMemorise();
+          const garder = !proprietaire && memo && memo.identifiant === identifiant;
+          return { liste: garder ? liste : [], proprietaire: identifiant };
+        });
+      } catch {}
+      if (session === historiqueSession) afficherHistorique();
+    }
+
+    function afficherHistoriqueDemo() {
+      const maintenant = Date.now();
+      historiqueDemo = [
+        { id: "demo1", date: maintenant - 2 * 3600 * 1000, titre: "Réparation", corps: "Votre Analyseur 4 gaz est de nouveau en service.", url: "?vue=reparations", lue: false },
+        { id: "demo2", date: maintenant - 6 * 86400 * 1000, titre: "Contrat", corps: "Votre contrat de maintenance est disponible dans vos documents.", url: "?vue=documents", lue: true },
+      ];
+      historiqueActif = true;
+      historiqueSession++;
+      afficherHistorique();
+    }
+
+    function viderAffichageHistorique() {
+      historiqueSession++;
+      historiqueActif = false;
+      historiqueDemo = null;
+      historiqueListEl.innerHTML = "";
+      historiqueEmptyEl.classList.add("hidden");
+      historiqueNoteEl.classList.add("hidden");
+      tabNotifsBadgeEl.classList.add("hidden");
+    }
+
+    function ongletHistoriqueRegarde() {
+      return tabNotifsBtnEl.classList.contains("active") &&
+        !screenListEl.classList.contains("hidden") && !document.hidden;
+    }
+
+    function ouvrirOngletHistorique() {
+      if (historiqueActif) afficherHistorique();
+    }
+
+    function dateHeureFr(ms) {
+      const d = new Date(ms);
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(d.getDate())}-${p(d.getMonth() + 1)}-${d.getFullYear()} à ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    function majTexteHistoriqueVide() {
+      let texte = "Aucune notification reçue sur cet appareil pour le moment.";
+      if (notifBlocEl.classList.contains("hidden")) {
+        if (!modeDemo) texte = "Aucune notification reçue sur cet appareil.";
+      } else if (!notifBtnEl.classList.contains("is-actif")) {
+        texte = "Aucune notification reçue sur cet appareil. Activez « 🔔 Recevoir les notifications » ci-dessus pour les retrouver ici.";
+      }
+      historiqueEmptyEl.textContent = texte;
+    }
+
+    // Liste affichée (non lues surlignées) ; onglet regardé → toutes lues.
+    async function afficherHistorique() {
+      const session = historiqueSession;
+      let liste = historiqueDemo;
+      if (!liste) {
+        try { liste = (await accederHistorique()).liste; } catch { liste = []; }
+      }
+      if (session !== historiqueSession || !historiqueActif) return;
+      liste = liste.filter((e) => e && typeof e.titre === "string").slice(0, 10);
+      const regarde = ongletHistoriqueRegarde();
+      historiqueListEl.innerHTML = "";
+      liste.forEach((e) => {
+        const vue = (/^\?vue=([a-z]+)$/.exec(e.url || "") || [])[1] || "";
+        const cliquable = vue === "reparations" || (vue === "documents" && !!lienDriveClient);
+        const carte = document.createElement(cliquable ? "button" : "div");
+        if (cliquable) carte.type = "button";
+        carte.className = "historique-carte" + (e.lue ? "" : " is-nouvelle");
+        const date = document.createElement("span");
+        date.className = "historique-date";
+        date.textContent = dateHeureFr(e.date) + (e.lue ? "" : " · nouvelle");
+        const titre = document.createElement("span");
+        titre.className = "historique-titre";
+        titre.textContent = e.titre;
+        const corps = document.createElement("span");
+        corps.className = "historique-corps";
+        corps.textContent = e.corps || "";
+        carte.append(date, titre, corps);
+        if (cliquable) {
+          const lien = document.createElement("span");
+          lien.className = "historique-lien";
+          lien.textContent = vue === "reparations" ? "Voir les réparations ›" : "Voir vos documents ›";
+          carte.appendChild(lien);
+          carte.addEventListener("click", () => {
+            vueEnAttente = vue;
+            appliquerVueDemandee();
+          });
+        }
+        historiqueListEl.appendChild(carte);
+      });
+      majTexteHistoriqueVide();
+      historiqueEmptyEl.classList.toggle("hidden", liste.length > 0);
+      historiqueNoteEl.classList.toggle("hidden", liste.length === 0);
+      const nonLues = regarde ? 0 : liste.filter((e) => !e.lue).length;
+      tabNotifsBadgeEl.textContent = String(nonLues);
+      tabNotifsBadgeEl.classList.toggle("hidden", nonLues === 0);
+      if (regarde && liste.some((e) => !e.lue)) {
+        if (historiqueDemo) {
+          historiqueDemo = historiqueDemo.map((e) => Object.assign({}, e, { lue: true }));
+        } else {
+          accederHistorique((l, proprietaire) => ({ liste: l.map((e) => Object.assign({}, e, { lue: true })), proprietaire })).catch(() => {});
+        }
+      }
+    }
+
+    // Notification reçue ou touchée pendant que l'appli est ouverte, ou
+    // retour sur l'appli : liste et pastille relues.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", (event) => {
+        const d = event.data || {};
+        if ((d.type === "technizen-notif-recue" || d.type === "technizen-vue") && historiqueActif && !historiqueDemo) {
+          afficherHistorique();
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && historiqueActif && !historiqueDemo) afficherHistorique();
+    });
 
     // À l'ouverture : identifiant mémorisé → pré-rempli ; mot de passe aussi
     // mémorisé → connexion automatique. En cas d'échec, l'écran de connexion
