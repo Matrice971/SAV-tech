@@ -962,7 +962,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.09</span>
+      <span class="app-version">V4.10</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -2073,16 +2073,19 @@
       return /^[^\s@<>",;:()]+@[^\s@<>",;:()]+\.[^\s@<>",;:()]+$/.test(adresse);
     }
 
-    async function envoyerMessageClient(objet, texte, repondreA) {
+    // V4.10 : avec « demande », passe par /client-demande — le relais range
+    // aussi la demande dans l'onglet Demandes d'intervention de l'appli
+    // bureau (en plus du mail).
+    async function envoyerMessageClient(objet, texte, repondreA, demande) {
       if (!sessionCle) {
         throw new Error("Envoi impossible avec ce compte pour le moment : merci de nous appeler.");
       }
       let res;
       try {
-        res = await fetch(`${RELAIS_URL}/client-message`, {
+        res = await fetch(`${RELAIS_URL}/${demande ? "client-demande" : "client-message"}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ identifiant: sessionCle.identifiant, jeton: sessionCle.j, objet, texte, repondreA, copie: emailContact || "" }),
+          body: JSON.stringify({ identifiant: sessionCle.identifiant, jeton: sessionCle.j, objet, texte, repondreA, copie: emailContact || "", ...(demande ? { demande } : {}) }),
         });
       } catch {
         throw new Error("Pas de connexion Internet : le message n'a pas été envoyé. Réessayez dans un instant.");
@@ -2168,7 +2171,14 @@
         "",
         "Merci.",
       ].join("\n");
-      return { objet, texte, nom, telephone, email };
+      // V4.10 : la même demande, champ par champ, pour l'appli bureau.
+      const auj = new Date();
+      const demande = {
+        centre: nomCentre, type: appareil.type || libelle, serie: appareil.serie || "",
+        motif, bloquant, description, nom, telephone, email,
+        date: `${auj.getFullYear()}-${String(auj.getMonth() + 1).padStart(2, "0")}-${String(auj.getDate()).padStart(2, "0")}`,
+      };
+      return { objet, texte, nom, telephone, email, demande };
     }
 
     const demandeEnvoyerEl = document.getElementById("demande-envoyer");
@@ -2196,11 +2206,14 @@
       demandeEnvoyerEl.disabled = true;
       demandeEnvoyerEl.textContent = "Envoi…";
       try {
-        const resultat = await envoyerMessageClient(d.objet, d.texte, d.email);
+        const resultat = await envoyerMessageClient(d.objet, d.texte, d.email, d.demande);
         demandeFormulaireEl.classList.add("hidden");
         demandeConfirmationEl.classList.remove("hidden");
         demandeConfirmationTitreEl.textContent = "✅ Demande envoyée";
-        demandeConfirmationTexteEl.textContent = `Votre demande a bien été envoyée à TECHNIZEN. ${texteCopie(resultat.copie)}`;
+        // V4.10 : demande bien rangée mais mail en panne → pas de copie à annoncer.
+        demandeConfirmationTexteEl.textContent = resultat.mail_envoye === false
+          ? "Votre demande a bien été envoyée à TECHNIZEN."
+          : `Votre demande a bien été envoyée à TECHNIZEN. ${texteCopie(resultat.copie)}`;
         demandeApercuEl.classList.add("hidden");
       } catch (err) {
         demandeErreurEl.textContent = err.message;
