@@ -788,6 +788,9 @@
   .historique-corps { display: block; margin-top: 0.2rem; font-size: 0.92rem; white-space: pre-line; }
   .historique-lien { display: block; margin-top: 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--color-primary); }
   .historique-note { margin: 0.9rem 0 0; font-size: 0.8rem; color: var(--color-text-muted); }
+  /* V4.09 : désactivation discrète en bas de l'onglet 🔔 Notifications */
+  .notif-desactiver { display: block; margin: 1.4rem auto 0; padding: 0.5rem 0.9rem; font-size: 0.85rem; font-weight: 500; color: var(--color-text-muted); }
+  .notif-desactiver.hidden { display: none; }
 
   /* V3.00 : écran unique — matériel sous contrat rangé par centre */
   .demo-banner {
@@ -959,7 +962,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.08</span>
+      <span class="app-version">V4.09</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -1044,6 +1047,8 @@
         <div id="historique-list"></div>
         <p id="historique-empty-message" class="empty-message hidden"></p>
         <p id="historique-note" class="historique-note hidden">Les 10 dernières notifications reçues sur cet appareil.</p>
+        <!-- V4.09 : le bouton vert n'est plus affiché aux ouvertures suivantes → désactivation ici -->
+        <button type="button" id="notif-desactiver-btn" class="button-secondary notif-desactiver hidden">🔕 Ne plus recevoir les notifications</button>
       </div>
     </div>
 
@@ -2934,7 +2939,14 @@
     const notifBlocEl = document.getElementById("notif-bloc");
     const notifBtnEl = document.getElementById("notif-btn");
     const notifTexteEl = document.getElementById("notif-texte");
+    const notifDesactiverBtnEl = document.getElementById("notif-desactiver-btn");
     let notifEnCours = false;
+    // V4.09 : état connu des notifications sur cet appareil ("" = rien à
+    // proposer, "installer", "bloquee", "inactive", "active"). Active : le
+    // bouton vert « Notifications activées ✓ » ne s'affiche que juste après
+    // l'activation (jusqu'à la sortie de l'appli) ; aux ouvertures suivantes
+    // rien n'est affiché, et il ne revient que si elles ne sont plus actives.
+    let notifEtat = "";
     // Vue demandée par l'adresse (notification) : appliquée une seule fois,
     // après la première connexion réussie (automatique ou manuelle).
     let vueEnAttente = (() => {
@@ -3015,11 +3027,16 @@
     }
 
     function masquerBlocNotifications() {
+      notifEtat = "";
       notifBlocEl.classList.add("hidden");
+      notifDesactiverBtnEl.classList.add("hidden");
       majTexteHistoriqueVide();
     }
 
-    function afficherEtatNotifications(etat) {
+    // confirmation : true juste après l'activation par le client (bouton
+    // vert visible) ; sinon un état « active » ne montre rien.
+    function afficherEtatNotifications(etat, confirmation = false) {
+      notifEtat = etat;
       notifBtnEl.classList.toggle("is-actif", etat === "active");
       notifBtnEl.classList.toggle("hidden", etat === "installer" || etat === "bloquee");
       notifBtnEl.textContent = etat === "active" ? "🔔 Notifications activées ✓" : "🔔 Recevoir les notifications";
@@ -3029,7 +3046,8 @@
       };
       notifTexteEl.textContent = textes[etat] || "";
       notifTexteEl.classList.toggle("hidden", !textes[etat]);
-      notifBlocEl.classList.remove("hidden");
+      notifBlocEl.classList.toggle("hidden", etat === "active" && !confirmation);
+      notifDesactiverBtnEl.classList.toggle("hidden", etat !== "active");
       majTexteHistoriqueVide();
     }
 
@@ -3062,8 +3080,12 @@
         afficherEtatNotifications("bloquee");
         return;
       }
-      afficherEtatNotifications("inactive");
-      if (Notification.permission !== "granted") return;
+      // V4.09 : permission accordée → rien d'affiché tant que l'abonnement
+      // n'est pas vérifié (plus de bouton « Recevoir » qui clignote).
+      if (Notification.permission !== "granted") {
+        afficherEtatNotifications("inactive");
+        return;
+      }
       try {
         const reg = await enregistrementServiceWorker();
         let abonnement = await reg.pushManager.getSubscription();
@@ -3073,19 +3095,25 @@
           // l'ancien abonnement est coupé, le relais l'oubliera de lui-même.
           await abonnement.unsubscribe().catch(() => {});
           memoriserAbonnement(null);
+          if (sessionCle === session) afficherEtatNotifications("inactive");
           return;
         }
         if (!abonnement && memo && memo.identifiant === session.identifiant) {
           // Abonnement perdu par le navigateur : refait sans rien demander.
           abonnement = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlVersOctets(VAPID_PUBLIC_KEY) });
         }
-        if (!abonnement || sessionCle !== session) return;
+        if (sessionCle !== session) return;
+        if (!abonnement) {
+          afficherEtatNotifications("inactive");
+          return;
+        }
         if (!memo || memo.identifiant !== session.identifiant || memo.endpoint !== abonnement.endpoint) {
           await envoyerAbonnementAuRelais(abonnement);
         }
         if (sessionCle === session) afficherEtatNotifications("active");
       } catch (err) {
         console.warn("Notifications : mise à jour impossible", err);
+        if (sessionCle === session) afficherEtatNotifications("inactive");
       }
     }
 
@@ -3103,7 +3131,7 @@
         abonnement = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlVersOctets(VAPID_PUBLIC_KEY) });
       }
       await envoyerAbonnementAuRelais(abonnement);
-      afficherEtatNotifications("active");
+      afficherEtatNotifications("active", true);
     }
 
     async function desactiverNotifications() {
@@ -3126,22 +3154,28 @@
       afficherEtatNotifications("inactive");
     }
 
-    notifBtnEl.addEventListener("click", async () => {
+    async function basculerNotifications(desactiver) {
       if (notifEnCours || !sessionCle || modeDemo || !pushPrisEnCharge()) return;
-      const active = notifBtnEl.classList.contains("is-actif");
-      if (active && !window.confirm("Ne plus recevoir les notifications TECHNIZEN sur cet appareil ?")) return;
+      if (desactiver && !window.confirm("Ne plus recevoir les notifications TECHNIZEN sur cet appareil ?")) return;
       notifEnCours = true;
       notifBtnEl.disabled = true;
+      notifDesactiverBtnEl.disabled = true;
       try {
-        if (active) await desactiverNotifications();
+        if (desactiver) await desactiverNotifications();
         else await activerNotifications();
       } catch (err) {
-        window.alert((active ? "Désactivation impossible : " : "Activation impossible : ") + ((err && err.message) || "vérifiez la connexion Internet, puis réessayez."));
+        window.alert((desactiver ? "Désactivation impossible : " : "Activation impossible : ") + ((err && err.message) || "vérifiez la connexion Internet, puis réessayez."));
       } finally {
         notifEnCours = false;
         notifBtnEl.disabled = false;
+        notifDesactiverBtnEl.disabled = false;
       }
-    });
+    }
+
+    notifBtnEl.addEventListener("click", () => basculerNotifications(notifEtat === "active"));
+    // V4.09 : en bas de l'onglet 🔔 Notifications (seul accès une fois le
+    // bouton vert disparu).
+    notifDesactiverBtnEl.addEventListener("click", () => basculerNotifications(true));
 
     // Déconnexion : le relais oublie l'appareil, puis l'abonnement est coupé
     // sur l'appareil (même si le relais n'a pas répondu : il l'oubliera de
@@ -3278,9 +3312,9 @@
 
     function majTexteHistoriqueVide() {
       let texte = "Aucune notification reçue sur cet appareil pour le moment.";
-      if (notifBlocEl.classList.contains("hidden")) {
+      if (!notifEtat) {
         if (!modeDemo) texte = "Aucune notification reçue sur cet appareil.";
-      } else if (!notifBtnEl.classList.contains("is-actif")) {
+      } else if (notifEtat !== "active") {
         texte = "Aucune notification reçue sur cet appareil. Activez « 🔔 Recevoir les notifications » ci-dessus pour les retrouver ici.";
       }
       historiqueEmptyEl.textContent = texte;
