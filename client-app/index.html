@@ -611,7 +611,7 @@
   }
 
   .dossier {
-    padding: 0.6rem 0.1rem;
+    padding: 0.6rem 0.4rem; /* V4.08 : même retrait, cliquable ou non */
     border-bottom: 1px solid var(--color-border);
   }
 
@@ -627,6 +627,52 @@
     color: var(--color-text-muted);
     font-size: 0.93rem;
     margin-top: 0.1rem;
+  }
+
+  /* V4.08 : dossier trouvé sur le Drive du client = ligne cliquable qui
+     l'ouvre directement (flèche à droite). */
+  a.dossier-lien {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+  }
+
+  a.dossier-lien:hover,
+  a.dossier-lien:focus-visible {
+    background: var(--color-bg);
+  }
+
+  a.dossier-lien .dossier-texte {
+    flex: 1;
+    min-width: 0;
+  }
+
+  a.dossier-lien .dossier-nom {
+    color: var(--color-primary);
+  }
+
+  .dossier-fleche {
+    color: var(--color-primary);
+    font-size: 1.5rem;
+    line-height: 1;
+    font-weight: 700;
+  }
+
+  .dossier-centres-liste {
+    margin: 0.35rem 0 0 1.1rem;
+  }
+
+  .dossier-centres-liste a.dossier-lien {
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .dossier-centres-liste a.dossier-lien:last-child {
+    border-bottom: none;
   }
 
   .documents-astuce {
@@ -913,7 +959,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.07</span>
+      <span class="app-version">V4.08</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -1007,14 +1053,14 @@
       <div class="card">
         <h2 class="screen-title">📂 Vos documents</h2>
         <p class="documents-intro">Vous y trouvez tous les documents de vos centres, rangés ainsi :</p>
-        <div class="dossiers">
-          <div class="dossier"><div class="dossier-nom">📁 00 RAPPORT D'INTERVENTION</div><div class="dossier-desc">Les rapports de nos interventions et réparations.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 01 CONTRAT</div><div class="dossier-desc">Pour chaque centre, un document unique qui regroupe tous ses contrats de maintenance.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 03 FACTURE - DEVIS</div><div class="dossier-desc">Nos factures et nos devis.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 04 ATTESTATION</div><div class="dossier-desc">Les attestations de conformité et de non-dérive de votre matériel.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 05 Notice Matériel</div><div class="dossier-desc">Les notices d'utilisation de votre matériel.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 06 Titre de qualification</div><div class="dossier-desc">Les titres d'habilitation et de qualification de nos techniciens.</div></div>
-          <div class="dossier"><div class="dossier-nom">📁 Un dossier par centre</div><div class="dossier-desc">Les documents des visites de contrôle de ce centre.</div></div>
+        <div class="dossiers" id="documents-dossiers">
+          <div class="dossier" data-num="00"><div class="dossier-nom">📁 00 RAPPORT D'INTERVENTION</div><div class="dossier-desc">Les rapports de nos interventions et réparations.</div></div>
+          <div class="dossier" data-num="01"><div class="dossier-nom">📁 01 CONTRAT</div><div class="dossier-desc">Pour chaque centre, un document unique qui regroupe tous ses contrats de maintenance.</div></div>
+          <div class="dossier" data-num="03"><div class="dossier-nom">📁 03 FACTURE - DEVIS</div><div class="dossier-desc">Nos factures et nos devis.</div></div>
+          <div class="dossier" data-num="04"><div class="dossier-nom">📁 04 ATTESTATION</div><div class="dossier-desc">Les attestations de conformité et de non-dérive de votre matériel.</div></div>
+          <div class="dossier" data-num="05"><div class="dossier-nom">📁 05 Notice Matériel</div><div class="dossier-desc">Les notices d'utilisation de votre matériel.</div></div>
+          <div class="dossier" data-num="06"><div class="dossier-nom">📁 06 Titre de qualification</div><div class="dossier-desc">Les titres d'habilitation et de qualification de nos techniciens.</div></div>
+          <div class="dossier" data-centres><div class="dossier-nom">📁 Un dossier par centre</div><div class="dossier-desc">Les documents des visites de contrôle de ce centre.</div></div>
         </div>
         <p class="documents-astuce">Cliquez sur l'œil pour l'afficher ; vous pouvez aussi le télécharger.</p>
         <a id="documents-open-link" target="_blank" rel="noopener noreferrer" class="link-button link-button-plein">📂 Ouvrir mes documents</a>
@@ -1322,8 +1368,172 @@
       if (!lien) return;
       documentsOpenLinkEl.href = lien;
       ecranAvantDocuments = depuis;
+      afficherDossiersDocuments(lien);
       showScreen("documents");
       window.scrollTo(0, 0);
+    }
+
+    // V4.08 : les lignes de la page « Vos documents » ouvrent directement le
+    // dossier correspondant du Drive du client. Le relais (/client-dossiers,
+    // jeton de session vérifié) lit les sous-dossiers du lien de partage
+    // kDrive ; l'adresse d'un sous-dossier = lien de partage + /files/<id>.
+    // Dossiers numérotés reconnus à leur numéro (00, 01, 03…), à défaut à un
+    // mot-clé ; tous les autres (hors « Archive ») = un dossier par centre,
+    // listés A→Z à la place de la ligne « Un dossier par centre ».
+    // Dossier absent, pas de réseau, démonstration, lien non kDrive : la page
+    // reste comme avant (lignes non cliquables). Lu une fois par lien et par
+    // session (préchargé à la connexion).
+    const LIEN_PARTAGE_KDRIVE = /^(https:\/\/kdrive\.infomaniak\.com\/app\/share\/\d+\/[0-9a-f-]{36})(?:\/files\/\d+)?\/?(?:[?#].*)?$/i;
+    const MOTS_DOSSIERS_NUMEROTES = {
+      "00": /^RAPPORT/, "01": /^CONTRAT/, "03": /^(?:FACTURE|DEVIS)/,
+      "04": /^ATTESTATION/, "05": /^NOTICE/, "06": /^(?:TITRE|QUALIF)/,
+    };
+    const documentsDossiersEl = document.getElementById("documents-dossiers");
+    const documentsIntroEl = document.querySelector("#screen-documents .documents-intro");
+    const dossiersHtmlInitial = documentsDossiersEl.innerHTML;
+    const introDocumentsInitiale = documentsIntroEl.textContent;
+    const dossiersParLien = new Map(); // lien → { dossiers } ou Promise en cours
+    let chargementDossiers = 0;
+    let lienDocumentsAffiche = "";
+
+    function normaliserNomDossier(nom) {
+      return String(nom).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().trim();
+    }
+
+    function lienSousDossier(lien, id) {
+      const m = LIEN_PARTAGE_KDRIVE.exec(lien.trim());
+      return m ? `${m[1]}/files/${id}` : "";
+    }
+
+    function rangerDossiersClient(dossiers) {
+      const numerotes = {};
+      const restants = [];
+      for (const d of dossiers) {
+        const num = /^(\d{2})(?!\d)/.exec(d.nom.trim());
+        if (num && MOTS_DOSSIERS_NUMEROTES[num[1]] && !numerotes[num[1]]) {
+          numerotes[num[1]] = d;
+        } else {
+          restants.push(d);
+        }
+      }
+      const centres = [];
+      for (const d of restants) {
+        const nom = normaliserNomDossier(d.nom);
+        if (/^\d{2}(?!\d)/.test(nom) || /^ARCHIVES?\b/.test(nom)) continue;
+        const cle = Object.keys(MOTS_DOSSIERS_NUMEROTES).find((n) => MOTS_DOSSIERS_NUMEROTES[n].test(nom));
+        if (cle) {
+          if (!numerotes[cle]) numerotes[cle] = d;
+          continue;
+        }
+        centres.push(d);
+      }
+      centres.sort((a, b) => a.nom.localeCompare(b.nom, "fr", { sensitivity: "base", numeric: true }));
+      return { numerotes, centres };
+    }
+
+    function creerLigneDossier(contenuEl, href) {
+      const a = document.createElement("a");
+      a.className = "dossier dossier-lien";
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const texte = document.createElement("div");
+      texte.className = "dossier-texte";
+      while (contenuEl.firstChild) texte.appendChild(contenuEl.firstChild);
+      const fleche = document.createElement("span");
+      fleche.className = "dossier-fleche";
+      fleche.setAttribute("aria-hidden", "true");
+      fleche.textContent = "›";
+      a.append(texte, fleche);
+      return a;
+    }
+
+    function appliquerDossiersDocuments(lien, dossiers) {
+      const { numerotes, centres } = rangerDossiersClient(dossiers);
+      let cliquables = 0;
+      documentsDossiersEl.querySelectorAll(".dossier[data-num]").forEach((ligne) => {
+        const d = numerotes[ligne.dataset.num];
+        const href = d ? lienSousDossier(lien, d.id) : "";
+        if (!href) return;
+        const a = creerLigneDossier(ligne, href);
+        a.dataset.num = ligne.dataset.num;
+        ligne.replaceWith(a);
+        cliquables++;
+      });
+      const ligneCentres = documentsDossiersEl.querySelector(".dossier[data-centres]");
+      if (ligneCentres && centres.length) {
+        ligneCentres.querySelector(".dossier-nom").textContent = centres.length > 1 ? "📁 Vos centres" : "📁 Votre centre";
+        ligneCentres.querySelector(".dossier-desc").textContent = centres.length > 1
+          ? "Les documents des visites de contrôle, un dossier par centre."
+          : "Les documents des visites de contrôle de votre centre.";
+        const liste = document.createElement("div");
+        liste.className = "dossier-centres-liste";
+        for (const c of centres) {
+          const href = lienSousDossier(lien, c.id);
+          if (!href) continue;
+          const contenu = document.createElement("div");
+          const nom = document.createElement("div");
+          nom.className = "dossier-nom";
+          nom.textContent = c.nom;
+          contenu.appendChild(nom);
+          liste.appendChild(creerLigneDossier(contenu, href));
+          cliquables++;
+        }
+        ligneCentres.appendChild(liste);
+      }
+      if (cliquables) documentsIntroEl.textContent = "Vous y trouvez tous les documents de vos centres. Touchez un dossier pour l'ouvrir :";
+    }
+
+    function chargerDossiersDocuments(lien) {
+      if (!lien || modeDemo || !sessionCle || !LIEN_PARTAGE_KDRIVE.test(lien.trim())) return null;
+      const connu = dossiersParLien.get(lien);
+      if (connu) return connu instanceof Promise ? connu : Promise.resolve(connu);
+      const numero = chargementDossiers;
+      const promesse = fetch(`${RELAIS_URL}/client-dossiers`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifiant: sessionCle.identifiant, jeton: sessionCle.j, lien: lien.trim() }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (numero !== chargementDossiers) return null;
+          if (!data || !data.success || !Array.isArray(data.dossiers)) {
+            dossiersParLien.delete(lien); // nouvel essai à la prochaine ouverture
+            return null;
+          }
+          const resultat = {
+            dossiers: data.dossiers.filter((d) => d && Number.isInteger(d.id) && typeof d.nom === "string"),
+          };
+          dossiersParLien.set(lien, resultat);
+          return resultat;
+        })
+        .catch(() => {
+          if (numero === chargementDossiers) dossiersParLien.delete(lien);
+          return null;
+        });
+      dossiersParLien.set(lien, promesse);
+      return promesse;
+    }
+
+    function afficherDossiersDocuments(lien) {
+      lienDocumentsAffiche = lien;
+      documentsDossiersEl.innerHTML = dossiersHtmlInitial;
+      documentsIntroEl.textContent = introDocumentsInitiale;
+      const promesse = chargerDossiersDocuments(lien);
+      if (!promesse) return;
+      const numero = chargementDossiers;
+      promesse.then((resultat) => {
+        if (!resultat || numero !== chargementDossiers || lienDocumentsAffiche !== lien) return;
+        appliquerDossiersDocuments(lien, resultat.dossiers);
+      });
+    }
+
+    function oublierDossiersDocuments() {
+      chargementDossiers++;
+      dossiersParLien.clear();
+      lienDocumentsAffiche = "";
+      documentsDossiersEl.innerHTML = dossiersHtmlInitial;
+      documentsIntroEl.textContent = introDocumentsInitiale;
     }
 
     function showStatus(message) {
@@ -2400,6 +2610,7 @@
       contactLinkEl.classList.add("hidden");
       depotLinkEl.classList.add("hidden");
       chargementDepot++;
+      oublierDossiersDocuments();
       sessionCle = null;
       masquerBlocNotifications();
       viderAffichageHistorique();
@@ -2506,6 +2717,7 @@
         renderList(data);
         showScreen("list");
         chargerLienDepot();
+        chargerDossiersDocuments(lienDriveClient); // V4.08 : page « Vos documents » prête
         // V4.06 : vue demandée par une notification (?vue=…), puis état du
         // bouton 🔔 (aucun appel réseau si l'abonnement n'a pas changé).
         appliquerVueDemandee();
