@@ -962,7 +962,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.10</span>
+      <span class="app-version">V4.11</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -2097,7 +2097,24 @@
       return data;
     }
 
-    function texteCopie(copie) {
+    // V4.11 : le relais envoie aussi une copie à l'« e-mail pour la réponse »
+    // s'il diffère de l'adresse enregistrée (copie_reponse : "envoyee" |
+    // "limite" — 10 par jour au plus — | "").
+    function texteCopie(resultat, adresseReponse) {
+      const copie = resultat && resultat.copie;
+      const reponse = resultat && resultat.copie_reponse;
+      const autre = adresseReponse && adresseReponse.trim();
+      if (reponse === "envoyee" && autre) {
+        return copie === "envoyee"
+          ? `Une copie vous a été envoyée à ${emailContact} et à ${autre}.`
+          : `Une copie vous a été envoyée à ${autre}.`;
+      }
+      const limite = reponse === "limite" && autre
+        ? ` La copie à ${autre} n'a pas pu être envoyée (trop de messages aujourd'hui).` : "";
+      return texteCopieEnregistree(copie) + limite;
+    }
+
+    function texteCopieEnregistree(copie) {
       if (copie === "envoyee") return `Une copie vous a été envoyée à ${emailContact}.`;
       if (copie === "non_verifiee") return "La copie n'a pas pu vous être envoyée (adresse e-mail pas encore à jour chez TECHNIZEN).";
       return "Aucune adresse e-mail n'est enregistrée pour vous envoyer une copie.";
@@ -2213,7 +2230,7 @@
         // V4.10 : demande bien rangée mais mail en panne → pas de copie à annoncer.
         demandeConfirmationTexteEl.textContent = resultat.mail_envoye === false
           ? "Votre demande a bien été envoyée à TECHNIZEN."
-          : `Votre demande a bien été envoyée à TECHNIZEN. ${texteCopie(resultat.copie)}`;
+          : `Votre demande a bien été envoyée à TECHNIZEN. ${texteCopie(resultat, d.email)}`;
         demandeApercuEl.classList.add("hidden");
       } catch (err) {
         demandeErreurEl.textContent = err.message;
@@ -2293,7 +2310,7 @@
         messageFormulaireEl.classList.add("hidden");
         messageConfirmationEl.classList.remove("hidden");
         messageConfirmationTitreEl.textContent = "✅ Message envoyé";
-        messageConfirmationTexteEl.textContent = `Votre message a bien été envoyé à TECHNIZEN. ${texteCopie(resultat.copie)}`;
+        messageConfirmationTexteEl.textContent = `Votre message a bien été envoyé à TECHNIZEN. ${texteCopie(resultat, email)}`;
         messageApercuEl.classList.add("hidden");
       } catch (err) {
         messageErreurEl.textContent = err.message;
