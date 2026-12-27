@@ -962,7 +962,7 @@
   <header>
     <div class="header-top-row">
       <span class="header-brand"><span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">T</span>ECHNI<span style="font-size:1.4em;color:#4fc3f7;font-weight:900;">Z</span>EN</span>
-      <span class="app-version">V4.11</span>
+      <span class="app-version">V4.12</span>
     </div>
     <h1>SAV-tech</h1>
   </header>
@@ -1927,7 +1927,7 @@
             : `✅ Remis en service le ${escapeHtml(formatDateFr(rep.date_remise_service))}`;
           btn.innerHTML = `
             <div class="appareil-nom">${escapeHtml(libelleMaterielClient(rep.type))}</div>
-            <div class="appareil-serie">n° de série ${escapeHtml(rep.num_serie || "")}</div>
+            ${rep.num_serie ? `<div class="appareil-serie">n° de série ${escapeHtml(rep.num_serie)}</div>` : ""}
             <div class="reparation-centre">${escapeHtml(rep.centre_origine || "")}${rep.date_prise_charge ? ` — pris en charge le ${escapeHtml(formatDateFr(rep.date_prise_charge))}` : ""}</div>
             <div class="appareil-etat ${cours ? "etat-reparation" : "etat-service"}">${statut}</div>
             <div class="device-item-hint">appuyer pour afficher les détails</div>
@@ -2414,7 +2414,7 @@
     }
 
     function renderDetail(appareil) {
-      detailTitleEl.textContent = `${libelleMaterielClient(appareil.type)} — ${appareil.num_serie}`;
+      detailTitleEl.textContent = `${libelleMaterielClient(appareil.type)}${appareil.num_serie ? ` — ${appareil.num_serie}` : ""}`;
 
       detailSublineEl.textContent = appareil.centre_commune
         ? `${appareil.centre_origine} — ${appareil.centre_commune}`
@@ -2504,9 +2504,9 @@
         questionEl.addEventListener("click", (e) => {
           e.preventDefault();
           ouvrirMessage(
-            `Question - ${appareil.centre_origine} - ${libelleMateriel} - ${appareil.num_serie}`,
+            `Question - ${appareil.centre_origine} - ${libelleMateriel}${appareil.num_serie ? ` - ${appareil.num_serie}` : ""}`,
             `Bonjour, j'ai une question concernant la réparation de mon matériel ${libelleMateriel} ` +
-            `(n° série ${appareil.num_serie}) situé à ${appareil.centre_origine} :\n\n`
+            `${appareil.num_serie ? `(n° série ${appareil.num_serie}) ` : ""}situé à ${appareil.centre_origine} :\n\n`
           );
         });
       }
